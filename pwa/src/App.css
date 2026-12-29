@@ -1,0 +1,297 @@
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #f2f2f7;
+  color: #1c1c1e;
+}
+
+@media (prefers-color-scheme: dark) {
+  body {
+    background: #1c1c1e;
+    color: #ebebf5;
+  }
+}
+
+.page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.pull-indicator {
+  text-align: center;
+  padding: 8px;
+  font-size: 12px;
+  color: #4285f4;
+  background: rgba(66, 133, 244, 0.1);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 52px;
+  padding: 0 16px;
+  background: rgba(242, 242, 247, 0.85);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid rgba(60, 60, 67, 0.1);
+}
+
+@media (prefers-color-scheme: dark) {
+  .topbar {
+    background: rgba(28, 28, 30, 0.85);
+    border-bottom-color: rgba(235, 235, 245, 0.1);
+  }
+}
+
+.topbar-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.refresh-btn {
+  min-width: 44px;
+  min-height: 44px;
+  background: rgba(118, 118, 128, 0.12);
+  border: none;
+  border-radius: 10px;
+  color: inherit;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.stale-banner {
+  background: rgba(217, 119, 6, 0.15);
+  color: #d97706;
+  font-size: 12px;
+  padding: 8px 16px;
+  text-align: center;
+}
+
+.error-banner {
+  background: rgba(220, 38, 38, 0.15);
+  color: #dc2626;
+  font-size: 12px;
+  padding: 8px 16px;
+  text-align: center;
+}
+
+.cards {
+  flex: 1;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (min-width: 768px) {
+  .cards {
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: start;
+  }
+}
+
+.card {
+  background: #ffffff;
+  border: 1px solid;
+  border-radius: 14px;
+  padding: 16px;
+  min-height: 160px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .card {
+    background: #2c2c2e;
+  }
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.card-title {
+  font-size: 15px;
+  font-weight: 700;
+  flex: 1;
+}
+
+.badge {
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.badge-warn {
+  background: rgba(245, 166, 35, 0.2);
+  color: #f5a623;
+}
+
+.card-message {
+  font-size: 13px;
+  color: rgba(60, 60, 67, 0.6);
+  margin: 6px 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  .card-message {
+    color: rgba(235, 235, 245, 0.6);
+  }
+}
+
+.window-row {
+  margin-bottom: 10px;
+}
+
+.window-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 5px;
+}
+
+.progress-track {
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(118, 118, 128, 0.16);
+  overflow: hidden;
+}
+
+.progress-track-sm {
+  height: 6px;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 5px;
+  transition: width 0.3s ease;
+}
+
+.window-reset {
+  font-size: 11px;
+  color: rgba(60, 60, 67, 0.5);
+  margin-top: 4px;
+  text-align: right;
+}
+
+@media (prefers-color-scheme: dark) {
+  .window-reset {
+    color: rgba(235, 235, 245, 0.5);
+  }
+}
+
+.footer {
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+  font-size: 11px;
+  text-align: center;
+  color: rgba(60, 60, 67, 0.4);
+}
+
+@media (prefers-color-scheme: dark) {
+  .footer {
+    color: rgba(235, 235, 245, 0.4);
+  }
+}
+
+.loading {
+  text-align: center;
+  margin-top: 40px;
+}
+
+/* 최초 설정 화면 */
+.setup {
+  max-width: 420px;
+  margin: 10vh auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.setup h1 {
+  font-size: 20px;
+  margin: 0;
+}
+
+.setup-help {
+  font-size: 13px;
+  color: rgba(60, 60, 67, 0.6);
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  .setup-help {
+    color: rgba(235, 235, 245, 0.6);
+  }
+}
+
+.setup label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.setup input {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(118, 118, 128, 0.3);
+  font-size: 14px;
+  background: #fff;
+  color: #1c1c1e;
+}
+
+@media (prefers-color-scheme: dark) {
+  .setup input {
+    background: #2c2c2e;
+    color: #ebebf5;
+    border-color: rgba(235, 235, 245, 0.2);
+  }
+}
+
+.setup-submit {
+  min-height: 44px;
+  border: none;
+  border-radius: 10px;
+  background: #4285f4;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.setup-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

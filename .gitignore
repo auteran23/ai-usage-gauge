@@ -1,0 +1,33 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+*.local
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.claude/
+
+# 개인 PC 계정명·폴더 경로가 포함된 내부 작업 기록/스크립트 — 공개 저장소에서 제외
+docs/
+start-*.ps1
+resume-*.ps1
+
+# Cloudflare Workers 중계는 GitHub Secret Gist 방식으로 대체되어 더 이상 쓰이지 않음
+cloudflare/
