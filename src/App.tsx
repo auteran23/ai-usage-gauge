@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import "./App.css";
-import type { ProviderAccount, SyncConfig, UsageSnapshot } from "./types";
+import type { ProviderAccount, SyncConfig, SyncStatus, UsageSnapshot } from "./types";
 
 const GITHUB_PAT_NEW_URL =
   "https://github.com/settings/tokens/new?scopes=gist&description=AI+Usage+Gauge";
@@ -120,12 +120,19 @@ function ProviderCard({ account }: { account: ProviderAccount }) {
   );
 }
 
+function formatSyncStatus(status: SyncStatus | null): string {
+  if (!status) return "아직 업로드한 적 없음";
+  const time = new Date(status.at).toLocaleTimeString("ko-KR");
+  return status.ok ? `${time} 업로드 성공` : `${time} 업로드 실패 (${status.detail})`;
+}
+
 function SyncSettings({ onClose }: { onClose: () => void }) {
   const [gistId, setGistId] = useState("");
   const [pat, setPat] = useState("");
   const [enabled, setEnabled] = useState(false);
   const [hasToken, setHasToken] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [lastSync, setLastSync] = useState<SyncStatus | null>(null);
 
   useEffect(() => {
     invoke<SyncConfig>("get_sync_config").then((cfg) => {
@@ -133,23 +140,35 @@ function SyncSettings({ onClose }: { onClose: () => void }) {
       setEnabled(cfg.enabled);
     });
     invoke<boolean>("has_sync_token").then(setHasToken);
+    invoke<SyncStatus | null>("get_last_sync_status").then(setLastSync);
+
+    const unlisten = listen<SyncStatus>("usage://sync_status", (event) => {
+      setLastSync(event.payload);
+    });
+    return () => {
+      unlisten.then((f) => f());
+    };
   }, []);
 
   async function handleSave() {
     const cleanGistId = normalizeGistId(gistId);
     const cleanPat = pat.trim();
-    await invoke("set_sync_config", {
-      gistId: cleanGistId,
-      pat: cleanPat ? cleanPat : null,
-      enabled,
-    });
-    setGistId(cleanGistId);
-    if (cleanPat) {
-      setHasToken(true);
-      setPat("");
+    setSaving(true);
+    try {
+      const status = await invoke<SyncStatus | null>("set_sync_config", {
+        gistId: cleanGistId,
+        pat: cleanPat ? cleanPat : null,
+        enabled,
+      });
+      setGistId(cleanGistId);
+      if (cleanPat) {
+        setHasToken(true);
+        setPat("");
+      }
+      setLastSync(status);
+    } finally {
+      setSaving(false);
     }
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
   }
 
   return (
@@ -188,8 +207,11 @@ function SyncSettings({ onClose }: { onClose: () => void }) {
         <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
         <span>5분마다 iPhone용 집계 수치 업로드</span>
       </label>
-      <button className="sync-save-btn" onClick={handleSave}>
-        {saved ? "저장됨 ✓" : "저장"}
+      <p className={`sync-status ${lastSync?.ok === false ? "sync-status-error" : ""}`}>
+        마지막 업로드: {formatSyncStatus(lastSync)}
+      </p>
+      <button className="sync-save-btn" onClick={handleSave} disabled={saving}>
+        {saving ? "저장 중…" : "저장"}
       </button>
     </div>
   );

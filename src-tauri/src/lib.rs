@@ -4,6 +4,7 @@ mod sync;
 
 use snapshot::UsageSnapshot;
 use std::sync::Mutex;
+use sync::SyncStatus;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
@@ -14,6 +15,7 @@ const POLL_INTERVAL_SECS: u64 = 300; // 5분 기본 폴링
 
 struct AppState {
     latest: Mutex<Option<UsageSnapshot>>,
+    last_sync: Mutex<Option<SyncStatus>>,
 }
 
 async fn collect_snapshot() -> UsageSnapshot {
@@ -30,6 +32,13 @@ async fn collect_snapshot() -> UsageSnapshot {
     }
 }
 
+fn record_sync_status(app: &tauri::AppHandle, status: Option<SyncStatus>) {
+    let Some(status) = status else { return };
+    let state = app.state::<AppState>();
+    *state.last_sync.lock().unwrap() = Some(status.clone());
+    let _ = app.emit("usage://sync_status", &status);
+}
+
 async fn refresh_and_broadcast(app: &tauri::AppHandle) {
     let snapshot = collect_snapshot().await;
     {
@@ -37,7 +46,8 @@ async fn refresh_and_broadcast(app: &tauri::AppHandle) {
         *state.latest.lock().unwrap() = Some(snapshot.clone());
     }
     let _ = app.emit("usage://snapshot", &snapshot);
-    sync::push_if_enabled(&snapshot).await;
+    let status = sync::push_if_enabled(&snapshot).await;
+    record_sync_status(app, status);
 }
 
 #[tauri::command]
@@ -53,7 +63,8 @@ async fn refresh_now(app: tauri::AppHandle) -> Result<UsageSnapshot, String> {
         *state.latest.lock().unwrap() = Some(snapshot.clone());
     }
     let _ = app.emit("usage://snapshot", &snapshot);
-    sync::push_if_enabled(&snapshot).await;
+    let status = sync::push_if_enabled(&snapshot).await;
+    record_sync_status(&app, status);
     Ok(snapshot)
 }
 
@@ -63,10 +74,21 @@ fn get_sync_config() -> sync::SyncConfig {
 }
 
 #[tauri::command]
-fn set_sync_config(gist_id: String, pat: Option<String>, enabled: bool) -> Result<(), String> {
+fn get_last_sync_status(state: State<AppState>) -> Option<SyncStatus> {
+    state.last_sync.lock().unwrap().clone()
+}
+
+#[tauri::command]
+async fn set_sync_config(
+    app: tauri::AppHandle,
+    gist_id: String,
+    pat: Option<String>,
+    enabled: bool,
+) -> Result<Option<SyncStatus>, String> {
     if let Some(token) = pat {
-        if !token.trim().is_empty() {
-            sync::set_write_token(&token).map_err(|e| e.to_string())?;
+        let token = token.trim();
+        if !token.is_empty() {
+            sync::set_write_token(token).map_err(|e| e.to_string())?;
         }
     }
     sync::save_config(&sync::SyncConfig {
@@ -74,7 +96,16 @@ fn set_sync_config(gist_id: String, pat: Option<String>, enabled: bool) -> Resul
         enabled,
     })
     .map_err(|e| e.to_string())?;
-    Ok(())
+
+    // 설정 저장 직후, 다음 5분 폴링을 기다리지 않고 현재 캐시된 스냅샷을 바로 1회 업로드해
+    // 사용자가 저장 버튼을 누르자마자 연동 성공 여부를 확인할 수 있게 한다.
+    let cached = app.state::<AppState>().latest.lock().unwrap().clone();
+    let status = match cached {
+        Some(snapshot) => sync::push_if_enabled(&snapshot).await,
+        None => None,
+    };
+    record_sync_status(&app, status.clone());
+    Ok(status)
 }
 
 #[tauri::command]
@@ -88,11 +119,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .manage(AppState {
             latest: Mutex::new(None),
+            last_sync: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             get_cached_snapshot,
             refresh_now,
             get_sync_config,
+            get_last_sync_status,
             set_sync_config,
             has_sync_token
         ])

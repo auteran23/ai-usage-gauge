@@ -16,6 +16,13 @@ pub struct SyncConfig {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncStatus {
+    pub ok: bool,
+    pub at: String,
+    pub detail: String,
+}
+
 fn config_path() -> PathBuf {
     let mut dir = dirs::config_dir().unwrap_or_else(std::env::temp_dir);
     dir.push("ai-usage-gauge");
@@ -59,17 +66,23 @@ struct GistPatch<'a> {
     files: HashMap<&'a str, GistFile<'a>>,
 }
 
-pub async fn push_if_enabled(snapshot: &UsageSnapshot) {
+// 업로드를 시도하지 않은 경우(비활성화/Gist ID 또는 토큰 없음)는 None을 반환해
+// "마지막 업로드 결과"로 표시하지 않는다. 실제로 시도한 경우에만 Some(SyncStatus).
+pub async fn push_if_enabled(snapshot: &UsageSnapshot) -> Option<SyncStatus> {
     let cfg = load_config();
     let gist_id = cfg.gist_id.trim();
     if !cfg.enabled || gist_id.is_empty() {
-        return;
+        return None;
     }
-    let Some(token) = get_write_token() else {
-        return;
-    };
+    let token = get_write_token()?;
+    let at = chrono::Utc::now().to_rfc3339();
+
     let Ok(snapshot_json) = serde_json::to_string(snapshot) else {
-        return;
+        return Some(SyncStatus {
+            ok: false,
+            at,
+            detail: "스냅샷 직렬화 실패".to_string(),
+        });
     };
 
     let mut files = HashMap::new();
@@ -78,7 +91,7 @@ pub async fn push_if_enabled(snapshot: &UsageSnapshot) {
 
     let url = format!("https://api.github.com/gists/{gist_id}");
     let client = reqwest::Client::new();
-    let _ = client
+    let result = client
         .patch(url)
         .bearer_auth(token)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
@@ -88,5 +101,28 @@ pub async fn push_if_enabled(snapshot: &UsageSnapshot) {
         .timeout(std::time::Duration::from_secs(10))
         .send()
         .await;
-    // Gist 업로드 실패는 치명적이지 않으므로(다음 5분 폴링에서 재시도) 조용히 무시한다.
+
+    // 응답 본문·토큰은 어떤 경우에도 로그·상태 메시지에 남기지 않는다(HTTP 상태 코드만 사용).
+    Some(match result {
+        Ok(resp) if resp.status().is_success() => SyncStatus {
+            ok: true,
+            at,
+            detail: "성공".to_string(),
+        },
+        Ok(resp) => SyncStatus {
+            ok: false,
+            at,
+            detail: format!("HTTP {}", resp.status().as_u16()),
+        },
+        Err(e) if e.is_timeout() => SyncStatus {
+            ok: false,
+            at,
+            detail: "시간 초과".to_string(),
+        },
+        Err(_) => SyncStatus {
+            ok: false,
+            at,
+            detail: "네트워크 오류".to_string(),
+        },
+    })
 }

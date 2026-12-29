@@ -25,3 +25,9 @@ export interface SyncConfig {
   gist_id: string;
   enabled: boolean;
 }
+
+export interface SyncStatus {
+  ok: boolean;
+  at: string;
+  detail: string;
+}

@@ -27,7 +27,7 @@ tokio = { version = "1", features = ["time", "process", "rt-multi-thread", "macr
 dirs = "5"
 chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1"
-keyring = "3"
+keyring = { version = "3", features = ["windows-native"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

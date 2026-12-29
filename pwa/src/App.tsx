@@ -254,8 +254,16 @@ function ProviderCard({ account }: { account: ProviderAccount }) {
   );
 }
 
-function SetupScreen({ onSave }: { onSave: (config: GistConfig) => void }) {
-  const [gistId, setGistId] = useState("");
+function SetupScreen({
+  initialGistId = "",
+  onSave,
+  onCancel,
+}: {
+  initialGistId?: string;
+  onSave: (config: GistConfig) => void;
+  onCancel?: () => void;
+}) {
+  const [gistId, setGistId] = useState(initialGistId);
   const [pat, setPat] = useState("");
 
   const cleanGistId = normalizeGistId(gistId);
@@ -296,23 +304,32 @@ function SetupScreen({ onSave }: { onSave: (config: GistConfig) => void }) {
       >
         저장하고 시작
       </button>
+      {onCancel && (
+        <button type="button" className="setup-cancel" onClick={onCancel}>
+          취소
+        </button>
+      )}
     </div>
   );
 }
 
 function App() {
   const [config, setConfig] = useState<GistConfig | null>(() => loadConfig());
+  const [editing, setEditing] = useState(false);
   const { snapshot, refreshing, fetchError, refresh } = useSnapshot(config);
   const pulling = usePullToRefresh(refresh);
   usePulse();
 
-  if (!config) {
+  if (!config || editing) {
     return (
       <SetupScreen
+        initialGistId={config?.gistId ?? ""}
         onSave={(c) => {
           saveConfig(c);
           setConfig(c);
+          setEditing(false);
         }}
+        onCancel={config ? () => setEditing(false) : undefined}
       />
     );
   }
@@ -325,9 +342,14 @@ function App() {
 
       <header className="topbar">
         <span className="topbar-title">AI Usage Gauge</span>
-        <button className="refresh-btn" onClick={refresh} disabled={refreshing} aria-label="새로고침">
-          {refreshing ? "⟳" : "↻"}
-        </button>
+        <div className="topbar-actions">
+          <button className="refresh-btn" onClick={() => setEditing(true)} aria-label="설정">
+            ⚙
+          </button>
+          <button className="refresh-btn" onClick={refresh} disabled={refreshing} aria-label="새로고침">
+            {refreshing ? "⟳" : "↻"}
+          </button>
+        </div>
       </header>
 
       {isStale && (
