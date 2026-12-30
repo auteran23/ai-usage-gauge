@@ -66,6 +66,62 @@ struct GistPatch<'a> {
     files: HashMap<&'a str, GistFile<'a>>,
 }
 
+// Windows PC와 맥북처럼 같은 Gist에 여러 기기가 쓸 때, 로컬 기기에서 미로그인/오류인
+// 프로바이더가 다른 기기가 이미 올려둔 정상(ok) 데이터를 덮어쓰지 않도록 병합한다.
+fn merge_with_remote(mut local: UsageSnapshot, remote: Option<UsageSnapshot>) -> UsageSnapshot {
+    let Some(remote) = remote else { return local };
+    for account in local.accounts.iter_mut() {
+        if account.status != "ok" {
+            if let Some(remote_account) = remote.accounts.iter().find(|r| r.provider == account.provider) {
+                if remote_account.status == "ok" {
+                    *account = remote_account.clone();
+                }
+            }
+        }
+    }
+    // 로컬 스냅샷에 아예 빠진 provider가 있다면(이론상 드묾), 원격의 정상 데이터를 보존한다.
+    for remote_account in &remote.accounts {
+        let exists_locally = local.accounts.iter().any(|a| a.provider == remote_account.provider);
+        if !exists_locally && remote_account.status == "ok" {
+            local.accounts.push(remote_account.clone());
+        }
+    }
+    local
+}
+
+// 기존 Gist 내용을 읽어온다. 네트워크/HTTP 오류는 Err로 구분해 호출자가 업로드를 건너뛰게 하고,
+// 아직 플레이스홀더뿐이라 유효한 스냅샷이 아닌 경우(최초 설정 등)는 Ok(None)으로 구분한다.
+async fn fetch_remote_snapshot(
+    client: &reqwest::Client,
+    gist_id: &str,
+    token: &str,
+) -> Result<Option<UsageSnapshot>, ()> {
+    let url = format!("https://api.github.com/gists/{gist_id}");
+    let resp = client
+        .get(url)
+        .bearer_auth(token)
+        .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+        .header("X-GitHub-Api-Version", "2022-11-28")
+        .header(reqwest::header::USER_AGENT, "ai-usage-gauge")
+        .timeout(std::time::Duration::from_secs(10))
+        .send()
+        .await
+        .map_err(|_| ())?;
+
+    if !resp.status().is_success() {
+        return Err(());
+    }
+
+    let body: serde_json::Value = resp.json().await.map_err(|_| ())?;
+    let content = body
+        .get("files")
+        .and_then(|f| f.get(GIST_FILE))
+        .and_then(|f| f.get("content"))
+        .and_then(|c| c.as_str());
+
+    Ok(content.and_then(|c| serde_json::from_str::<UsageSnapshot>(c).ok()))
+}
+
 // 업로드를 시도하지 않은 경우(비활성화/Gist ID 또는 토큰 없음)는 None을 반환해
 // "마지막 업로드 결과"로 표시하지 않는다. 실제로 시도한 경우에만 Some(SyncStatus).
 pub async fn push_if_enabled(snapshot: &UsageSnapshot) -> Option<SyncStatus> {
@@ -77,7 +133,20 @@ pub async fn push_if_enabled(snapshot: &UsageSnapshot) -> Option<SyncStatus> {
     let token = get_write_token()?;
     let at = chrono::Utc::now().to_rfc3339();
 
-    let Ok(snapshot_json) = serde_json::to_string(snapshot) else {
+    let client = reqwest::Client::new();
+    let remote = match fetch_remote_snapshot(&client, gist_id, &token).await {
+        Ok(remote) => remote,
+        Err(()) => {
+            return Some(SyncStatus {
+                ok: false,
+                at,
+                detail: "원격 스냅샷 조회 실패 — 이번 업로드는 건너뜀".to_string(),
+            })
+        }
+    };
+    let merged = merge_with_remote(snapshot.clone(), remote);
+
+    let Ok(snapshot_json) = serde_json::to_string(&merged) else {
         return Some(SyncStatus {
             ok: false,
             at,
@@ -90,7 +159,6 @@ pub async fn push_if_enabled(snapshot: &UsageSnapshot) -> Option<SyncStatus> {
     let body = GistPatch { files };
 
     let url = format!("https://api.github.com/gists/{gist_id}");
-    let client = reqwest::Client::new();
     let result = client
         .patch(url)
         .bearer_auth(token)

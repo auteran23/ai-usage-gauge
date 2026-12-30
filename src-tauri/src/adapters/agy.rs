@@ -54,13 +54,27 @@ fn resolve_agy_binary() -> PathBuf {
         return PathBuf::from("agy");
     }
     if let Some(home) = dirs::home_dir() {
-        let candidate = home.join(".local").join("agy").join("bin").join(if cfg!(windows) {
+        let mut candidates = vec![home.join(".local").join("agy").join("bin").join(if cfg!(windows) {
             "agy.exe"
         } else {
             "agy"
-        });
-        if candidate.exists() {
-            return candidate;
+        })];
+        // macOS GUI 앱(.app)은 터미널 PATH를 상속받지 못하는 경우가 많아 흔한 설치 경로를 추가로 탐색한다.
+        if cfg!(target_os = "macos") {
+            candidates.push(home.join(".local").join("bin").join("agy"));
+        }
+        for candidate in candidates {
+            if candidate.exists() {
+                return candidate;
+            }
+        }
+    }
+    if cfg!(target_os = "macos") {
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            let candidate = PathBuf::from(dir).join("agy");
+            if candidate.exists() {
+                return candidate;
+            }
         }
     }
     PathBuf::from("agy")

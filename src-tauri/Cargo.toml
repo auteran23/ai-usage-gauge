@@ -1,6 +1,6 @@
 [package]
 name = "ai-usage-gauge"
-version = "0.1.0"
+version = "0.2.0"
 description = "3사 AI(Claude/Codex/Antigravity) 구독 사용량 바탕화면 위젯"
 authors = ["you"]
 edition = "2024"
@@ -27,8 +27,12 @@ tokio = { version = "1", features = ["time", "process", "rt-multi-thread", "macr
 dirs = "5"
 chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

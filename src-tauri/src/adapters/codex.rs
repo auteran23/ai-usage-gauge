@@ -1,19 +1,17 @@
 use crate::snapshot::{ProviderAccount, UsageWindow};
+use crate::tokenfile::{atomic_write, Cooldown};
 use serde::Deserialize;
-use std::path::PathBuf;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
 
 const PROVIDER: &str = "openai";
 const PRODUCT: &str = "ChatGPT (Codex)";
+// 공식 Codex CLI(openai/codex, codex-rs)가 쓰는 OAuth refresh 엔드포인트/client_id.
+const REFRESH_URL: &str = "https://auth.openai.com/oauth/token";
+const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
+const COOLDOWN_MINUTES: i64 = 30;
 
-#[derive(Deserialize)]
-struct AuthFile {
-    tokens: Option<Tokens>,
-}
-
-#[derive(Deserialize)]
-struct Tokens {
-    access_token: String,
-}
+static COOLDOWN: Cooldown = Cooldown::new();
 
 #[derive(Deserialize)]
 struct WhamUsage {
@@ -41,6 +39,56 @@ fn seconds_from_now_to_iso(seconds: i64) -> String {
     (chrono::Utc::now() + chrono::Duration::seconds(seconds)).to_rfc3339()
 }
 
+fn access_token(doc: &Value) -> Option<String> {
+    doc.get("tokens")?.get("access_token")?.as_str().map(str::to_string)
+}
+
+fn refresh_token(doc: &Value) -> Option<String> {
+    doc.get("tokens")?.get("refresh_token")?.as_str().map(str::to_string)
+}
+
+// refresh_token 그랜트로 새 access_token을 받아 ~/.codex/auth.json에 원자적으로 반영한다.
+async fn refresh(path: &Path, doc: &mut Value, refresh_token_value: &str) -> Result<String, String> {
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(REFRESH_URL)
+        .json(&serde_json::json!({
+            "client_id": CLIENT_ID,
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token_value,
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("갱신 네트워크 오류: {e}"))?;
+
+    if !resp.status().is_success() {
+        return Err(format!("갱신 실패: HTTP {}", resp.status()));
+    }
+
+    let body: Value = resp.json().await.map_err(|e| format!("갱신 응답 파싱 실패: {e}"))?;
+    let new_access = body
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| "갱신 응답에 access_token 없음".to_string())?
+        .to_string();
+
+    if let Some(tokens) = doc.get_mut("tokens") {
+        tokens["access_token"] = Value::String(new_access.clone());
+        if let Some(rt) = body.get("refresh_token").and_then(|v| v.as_str()) {
+            tokens["refresh_token"] = Value::String(rt.to_string());
+        }
+        if let Some(id_token) = body.get("id_token").and_then(|v| v.as_str()) {
+            tokens["id_token"] = Value::String(id_token.to_string());
+        }
+    }
+    doc["last_refresh"] = Value::String(chrono::Utc::now().to_rfc3339());
+
+    let out = serde_json::to_string_pretty(doc).map_err(|e| format!("직렬화 실패: {e}"))?;
+    atomic_write(path, &out).map_err(|e| format!("파일 쓰기 실패: {e}"))?;
+
+    Ok(new_access)
+}
+
 pub async fn fetch() -> ProviderAccount {
     let path = match auth_path() {
         Some(p) => p,
@@ -60,22 +108,44 @@ pub async fn fetch() -> ProviderAccount {
         }
     };
 
-    let auth: AuthFile = match serde_json::from_str(&raw) {
-        Ok(a) => a,
+    let mut doc: Value = match serde_json::from_str(&raw) {
+        Ok(d) => d,
         Err(e) => return ProviderAccount::error(PROVIDER, PRODUCT, format!("자격 파일 파싱 실패: {e}")),
     };
 
-    let token = match auth.tokens {
-        Some(t) => t.access_token,
-        None => return ProviderAccount::auth_required(PROVIDER, PRODUCT, "액세스 토큰 없음".into()),
+    let Some(mut token) = access_token(&doc) else {
+        return ProviderAccount::auth_required(PROVIDER, PRODUCT, "액세스 토큰 없음".into());
     };
+    let refresh_token_value = refresh_token(&doc);
 
     let client = reqwest::Client::new();
-    let resp = client
+    let mut resp = client
         .get("https://chatgpt.com/backend-api/wham/usage")
         .bearer_auth(&token)
         .send()
         .await;
+
+    // 401/403이면 (쿨다운 중이 아닐 때) 갱신 후 같은 폴링 안에서 1회만 재시도
+    if let Ok(r) = &resp {
+        let unauthorized =
+            r.status() == reqwest::StatusCode::UNAUTHORIZED || r.status() == reqwest::StatusCode::FORBIDDEN;
+        if unauthorized && !COOLDOWN.active() {
+            if let Some(rt) = &refresh_token_value {
+                match refresh(&path, &mut doc, rt).await {
+                    Ok(new_token) => {
+                        token = new_token;
+                        COOLDOWN.clear();
+                        resp = client
+                            .get("https://chatgpt.com/backend-api/wham/usage")
+                            .bearer_auth(&token)
+                            .send()
+                            .await;
+                    }
+                    Err(_) => COOLDOWN.start(COOLDOWN_MINUTES),
+                }
+            }
+        }
+    }
 
     let resp = match resp {
         Ok(r) => r,

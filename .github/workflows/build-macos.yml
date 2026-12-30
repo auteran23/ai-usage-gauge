@@ -1,0 +1,45 @@
+name: Build macOS App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - name: Install Rust toolchain (Apple Silicon + Intel targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and publish macOS universal .dmg
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "AI Usage Gauge v__VERSION__"
+          releaseBody: |
+            macOS용 Universal 바이너리(.dmg, Apple Silicon + Intel 공용) 자동 빌드입니다.
+            Apple 개발자 서명/공증을 거치지 않았으므로 최초 실행 시 Gatekeeper 경고가 뜰 수 있습니다.
+            설치 방법은 저장소의 macOS 설치 안내를 참고하세요.
+          releaseDraft: true
+          prerelease: false
+          args: --target universal-apple-darwin

@@ -1,6 +1,7 @@
 mod adapters;
 mod snapshot;
 mod sync;
+mod tokenfile;
 
 use snapshot::UsageSnapshot;
 use std::sync::Mutex;
